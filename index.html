@@ -4,8 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="遺物シミュ">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="theme-color" content="#14130f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
 <title>遺物シミュレーター</title>
 <style>
 /* Layout: sticky tab bar, one working column (max 980px); results as stacked cards. Dark, single theme on purpose (night game UI). */
@@ -215,13 +220,13 @@ table.cmp tr.sec th{background:var(--panel2);color:var(--gold);text-align:left}
 <section class="view" id="v-data" hidden>
   <div class="card">
     <h2>バックアップ</h2>
-    <p class="small">遺物データはこのiPadのSafariの中だけに保存されています。Safariのデータ削除や、長期間使わなかった場合に消えることがあるため、ときどき書き出してファイルアプリに保存してください。</p>
+    <p class="small">遺物データ・お気に入り・キャラごとの条件は、このiPadの中だけに保存されています。ホーム画面のアイコンから開いた場合とSafariで開いた場合では保存場所が別で、<b>ホーム画面のアイコンを削除するとデータも消えます</b>。アイコンを削除する前や、ときどき、書き出してファイルアプリに保存してください。</p>
     <div class="row"><button class="b" id="exportBtn">バックアップを書き出す</button></div>
     <p class="small muted">読み込みは「遺物」タブのファイル読み込みから行えます(.json を選択)。</p>
   </div>
   <div class="card">
     <h2>ホーム画面に追加すると安定します</h2>
-    <p class="small">Safariの共有ボタン →「ホーム画面に追加」でアプリのように開けます。データが自動で消されにくくなります。</p>
+    <p class="small">Safariの共有ボタン →「ホーム画面に追加」で、アドレスバーのない全画面のアプリとして開けます。一度開けば、電波がなくても使えます。新しい版は、次にオンラインで開いたときに自動で反映されます。</p>
   </div>
   <div class="card">
     <h2>攻撃力の計算について</h2>
@@ -1127,6 +1132,10 @@ $('wipeYes').onclick=function(){ relics=[]; saveRelics(); $('wipeConfirm').hidde
 // ---------- boot ----------
 initSelectors(); renderConds(); renderDem(); renderRelicList();
 showTab(prefs.tab||'relics');
+// Offline support: only on the published https site (not when the file is opened locally).
+if('serviceWorker' in navigator && location.protocol==='https:'){
+  navigator.serviceWorker.register('sw.js').catch(function(){});
+}
 })();
 </script>
 </body>
