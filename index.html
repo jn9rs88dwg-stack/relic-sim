@@ -108,6 +108,14 @@ table.cmp th[scope=row]{color:var(--muted);font-weight:600;white-space:nowrap}
 table.cmp td.best{color:var(--good);font-weight:700}
 table.cmp tr.same td{color:var(--muted)}
 table.cmp tr.sec th{background:var(--panel2);color:var(--gold);text-align:left}
+.addgrp summary{color:var(--fg);font-weight:700;font-size:.92rem;padding:6px 0}
+.addrow{display:flex;gap:10px;align-items:center;width:100%;text-align:left;background:transparent;border:0;border-top:1px solid var(--line);color:var(--fg);font:inherit;padding:10px 4px;cursor:pointer;min-height:44px}
+.addrow:hover,.addrow:focus-visible{background:var(--panel2)}
+.addrow .nm{flex:1;min-width:0}
+.addrow .plus{color:var(--gold);font-weight:800;font-size:1.1rem}
+.sug{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.sug:first-child{border-top:0}
+.sug span{flex:1;min-width:200px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -164,28 +172,37 @@ table.cmp tr.sec th{background:var(--panel2);color:var(--gold);text-align:left}
       <label class="f">武器のレア度<select id="sRarity"></select></label>
       <label class="f" id="sElemWrap" hidden>主に使う術の属性<select id="sElem"></select></label>
       <label class="f">対象スロット<select id="sDeep"><option value="1">通常3 + 深層3(深き夜)</option><option value="0">通常3のみ</option></select></label>
-      <label class="f">並び順<select id="sSort"><option value="ar">攻撃力が高い順(同じなら有用度順)</option><option value="balance">攻撃力と有用度のバランス</option><option value="want">希望効果が多い順</option></select></label>
     </div>
-    <p class="small muted">武器・レア度・器と、下の必須・希望の効果は、キャラごとに記憶されます。杖・聖印を選ぶと、攻撃力の代わりに「術の威力」で比べます。</p>
+    <p class="small muted">武器・レア度・器と、下の条件(必ず使う遺物・必須/避けたい効果)は、キャラごとに記憶されます。杖・聖印を選ぶと、攻撃力の代わりに「術の威力」を表示します。</p>
   </div>
   <div class="card">
+    <p class="small muted">使い方: 必須の条件を入れて「追加できる効果を調べる」→ 一覧から足したい効果を選ぶ(繰り返し)→「組み合わせを見る」で器とスロットへの入れ方を確認。避けたい効果を持つ遺物は使いません。</p>
+    <h3>必ず使う遺物(必須遺物)</h3>
+    <div class="tags" id="pinList"></div>
+    <div class="row"><button class="s" id="pinAdd">+ 必ず使う遺物を選ぶ</button></div>
     <h3>必ず入れたい効果(必須)</h3>
     <div class="tags" id="mustList"></div>
     <div class="row"><button class="s" id="mustAdd">+ 必須の効果を追加</button></div>
-    <h3>できれば入れたい効果(希望)</h3>
-    <div class="tags" id="wantList"></div>
-    <div class="row"><button class="s" id="wantAdd">+ 希望の効果を追加</button></div>
+    <h3>避けたい効果</h3>
+    <div class="tags" id="avoidList"></div>
+    <div class="row"><button class="s" id="avoidAdd">+ 避けたい効果を追加</button></div>
     <details>
       <summary>避けたいデメリット効果(深層)</summary>
       <div class="grid2" id="demList" style="margin-top:8px"></div>
       <div class="row" style="margin-top:8px"><button class="s" id="demReset">デメリットの選択をすべて外す</button></div>
     </details>
-    <div class="row"><button class="s" id="condReset">必須・希望の効果をすべてリセット</button></div>
+    <div class="row"><button class="s" id="condReset">このキャラの条件をすべてリセット</button></div>
   </div>
   <div class="card">
-    <div class="row"><button class="b" id="runBtn">組み合わせを探す</button><span class="small muted" id="runInfo"></span></div>
+    <div class="row">
+      <button class="b" id="planBtn">追加できる効果を調べる</button>
+      <button class="s" id="comboBtn">組み合わせを見る</button>
+      <span class="small muted" id="runInfo"></span>
+    </div>
     <div class="progress" id="runProg" hidden><i></i></div>
+    <div class="warn" id="staleNote" hidden>条件が変わりました。もう一度「追加できる効果を調べる」を押すと、一覧が新しい条件に合わせて更新されます。</div>
   </div>
+  <div id="planOut" style="display:flex;flex-direction:column;gap:14px"></div>
   <div id="results" class="view" style="display:flex;flex-direction:column;gap:14px"></div>
 </section>
 
@@ -424,80 +441,242 @@ var ENG = (function(){
     B.effects.forEach(function(e){ var b=e.base; if(!map[b]) map[b]={base:b,label:e.t.replace(/[＋+][0-9０-９]+$/,''),tiers:[],c:e.c,g:e.g,owner:e.owner,dem:e.c==='demerits'}; if(map[b].tiers.indexOf(e.tier||0)<0) map[b].tiers.push(e.tier||0); });
     BASES=Object.keys(map).map(function(k){ map[k].tiers.sort(function(a,b){return a-b}); return map[k]; }); return BASES;
   }
-  // ---------- search ----------
-  function slotOk(slotColor, relic){ return slotColor==='white' || slotColor===relic.color; }
-  function search(job, progress){
-    var ctx=job.ctx, musts=job.musts||[], wants=job.wants||[], excl={}; (job.excl||[]).forEach(function(id){excl[id]=1});
-    var ch=CHAR[ctx.charId];
-    var mustBases={}, wantBases={}; musts.forEach(function(m){ (m.bases||[m.base]).forEach(function(b){mustBases[b]=1}) }); wants.forEach(function(m){wantBases[m.base]=1});
-    var relics=job.relics.filter(function(r){ return !r.fx.some(function(f){return excl[f.id]}); });
-    function relevant(r){
-      return r.fx.some(function(f){ var e=EF[f.id]; if(!e) return false; if(e.owner && ch && e.owner!==ch.n) return false;
-        if(mustBases[e.base]||wantBases[e.base]) return true;
-        if(e.atk && e.atk.pct>0) return true;
-        if(e.stats){ for(var k in e.stats) if(e.stats[k]>0 && ['str','dex','int','fai','arc'].indexOf(k)>=0) return true; }
-        return utilityOf(e,ctx)>0; });
+  // ---------- planner: can the must conditions be met at all? (no optimisation) ----------
+  var NOSTACK=null; // base -> true when the effect does not stack
+  function noStack(base){
+    if(!NOSTACK){ NOSTACK={}; B.effects.forEach(function(e){ if(e.st===false) NOSTACK[e.base]=true; }); }
+    return !!NOSTACK[base];
+  }
+  function slotsOf(v, deep){ var s=v.s.map(function(c){return {c:c,deep:false}}); return deep ? s.concat(v.d.map(function(c){return {c:c,deep:true}})) : s; }
+  function fitsSlot(r, sl){ return (r.depth==='deep')===sl.deep && (sl.c==='white' || sl.c===r.color); }
+  // Assign relics to slots (bipartite matching). Returns slot->relic index array, or null.
+  function matchSlots(rels, slots){
+    if(rels.length>slots.length) return null;
+    var match=slots.map(function(){return -1});
+    function aug(i, seen){
+      for(var s=0;s<slots.length;s++){
+        if(seen[s] || !fitsSlot(rels[i],slots[s])) continue; seen[s]=1;
+        if(match[s]<0 || aug(match[s],seen)){ match[s]=i; return true; }
+      }
+      return false;
     }
-    function hasMust(r){ return r.fx.some(function(f){ var e=EF[f.id]; return e && mustBases[e.base] && !(e.owner && ch && e.owner!==ch.n); }); }
-    var rel=relics.filter(relevant);
-    function score(res){
-      var cv=coverage(res,musts,wants);
-      var u = Math.max(-400, Math.min(900, Math.round(res.util*10)));
-      var mv=res.main;
-      var primary = job.sort==='want' ? cv.wsum*1e8 + Math.round(mv*10)*1e3 + u
-                  : job.sort==='balance' ? Math.round(mv*(1+res.util/200)*10)*1e5 + cv.wsum*1e3 + u
-                  : Math.round(mv*10)*1e5 + cv.wsum*1e3 + u;
-      return {s: cv.mustUnits*1e12 + primary, cv:cv};
+    for(var i=0;i<rels.length;i++) if(!aug(i,{})) return null;
+    return match;
+  }
+  // Everything the solver needs for one set of conditions.
+  function prepPlan(job, musts){
+    var ctx=job.ctx, ch=CHAR[ctx.charId];
+    var excl={}; (job.excl||[]).forEach(function(id){excl[id]=1});
+    var avoid={}; (job.avoid||[]).forEach(function(b){avoid[b]=1});
+    var pins={}; (job.pins||[]).forEach(function(id){pins[id]=1});
+    var allowed=job._allowed || (job._allowed=job.relics.filter(function(r){ return pins[r.id] || !r.fx.some(function(f){ var e=EF[f.id]; return excl[f.id] || (e && avoid[e.base]); }); }));
+    var needs=musts.map(function(m){ return m.count||1; });
+    // a single non-stacking effect can only ever count once
+    var impossible=musts.some(function(m,i){ var bl=m.bases||[m.base]; return needs[i]>1 && bl.length===1 && noStack(bl[0]); });
+    var vec=new Map(), byMust=musts.map(function(){return []});
+    var quality=job._quality || (job._quality=new Map());
+    function q(r){ var v=quality.get(r.id); if(v==null){ var res=evaluate([r],ctx), dem=0; res.active.forEach(function(x){ if(x.e.c==='demerits') dem++; }); v=res.main+res.util*3-dem*40; quality.set(r.id,v); } return v; }
+    // per-relic list of usable effects, computed once per job
+    var fxc=job._fxc || (job._fxc=new Map());
+    function usable(r){ var l=fxc.get(r.id); if(!l){ l=[]; r.fx.forEach(function(f){ var e=EF[f.id]; if(!e || (e.owner && ch && e.owner!==ch.n)) return; l.push(e); }); fxc.set(r.id,l); } return l; }
+    var sig={};
+    allowed.forEach(function(r){
+      var ul=usable(r);
+      var vv=musts.map(function(m){ var bl=m.bases||[m.base], n=0, seen={};
+        for(var j=0;j<ul.length;j++){ var e=ul[j]; if(bl.indexOf(e.base)<0 || (e.tier||0)<(m.minTier||0)) continue;
+          if(noStack(e.base)){ if(seen[e.base]) continue; seen[e.base]=1; } n++; }
+        return n; });
+      vec.set(r.id, vv);
+      if(pins[r.id] || !vv.some(function(n){return n>0})) return;
+      // relics with the same colour, kind and contribution are interchangeable: keep the best few of each
+      var key=r.color+'|'+r.depth+'|'+vv.join(',');
+      (sig[key]=sig[key]||[]).push(r);
+    });
+    Object.keys(sig).forEach(function(k){
+      var list=sig[k].sort(function(a,b){ return q(b)-q(a); }).slice(0,6);
+      list.forEach(function(r){ vec.get(r.id).forEach(function(n,i){ if(n>0) byMust[i].push(r); }); });
+    });
+    byMust.forEach(function(list,i){ list.sort(function(a,b){ return (vec.get(b.id)[i]-vec.get(a.id)[i]) || (q(b)-q(a)); }); });
+    var pinList=allowed.filter(function(r){ return pins[r.id]; });
+    return {ctx:ctx, ch:ch, allowed:allowed, pins:pins, pinList:pinList, vec:vec, byMust:byMust, needs:needs, impossible:impossible, q:q};
+  }
+  // Depth-first search for relic sets (one vessel) that meet every must. Collects up to `collect` sets.
+  function solveVessel(P, v, deep, collect, nodeLimit){
+    var slots=slotsOf(v,deep), out=[];
+    if(P.impossible) return out;
+    if(P.pinList.length && !matchSlots(P.pinList,slots)) return out;
+    var def=P.needs.slice(); P.pinList.forEach(function(r){ P.vec.get(r.id).forEach(function(n,i){ def[i]-=n; }); });
+    var seen={}, nodes=0;
+    function rec(chosen, def){
+      if(++nodes>nodeLimit) return true;
+      var mi=-1, best=1e9;
+      for(var i=0;i<def.length;i++) if(def[i]>0 && P.byMust[i].length<best){ best=P.byMust[i].length; mi=i; }
+      if(mi<0){ out.push(chosen.slice()); return out.length>=collect; }
+      if(chosen.length>=slots.length) return false;
+      var list=P.byMust[mi];
+      for(var k=0;k<list.length;k++){
+        var r=list[k]; if(chosen.indexOf(r)>=0) continue;
+        if(!slots.some(function(sl){ return fitsSlot(r,sl); })) continue;
+        var nc=chosen.concat([r]), key=nc.map(function(x){return x.id}).sort().join(',');
+        if(seen[key]) continue; seen[key]=1;
+        if(!matchSlots(nc,slots)) continue;
+        var vv=P.vec.get(r.id), nd=def.map(function(d,i){ return d-vv[i]; });
+        if(rec(nc,nd)) return true;
+      }
+      return false;
     }
-    // standalone ranking
-    var solo=new Map(); rel.forEach(function(r){ solo.set(r.id, score(evaluate([r],ctx)).s); });
-    var all=[]; var vessels=job.vessels; var BEAM=job.beam||250, CAP=job.cap||45;
-    for(var vi=0; vi<vessels.length; vi++){
-      var v=vessels[vi];
-      var slots=v.s.map(function(c){return {c:c,deep:false}}); if(job.deep) slots=slots.concat(v.d.map(function(c){return {c:c,deep:true}}));
-      var cands=slots.map(function(sl){
-        var list=rel.filter(function(r){ return (r.depth==='deep')===sl.deep && slotOk(sl.c,r); });
-        list.sort(function(a,b){ return solo.get(b.id)-solo.get(a.id); });
-        var top=list.slice(0,CAP); var mustExtra=list.slice(CAP).filter(hasMust).slice(0,40);
-        return top.concat(mustExtra);
-      });
-      var beam=[{ids:[],set:{},s:0}];
-      for(var si=0; si<slots.length; si++){
-        var next=[], seen={};
-        for(var bi=0; bi<beam.length; bi++){
-          var st=beam[bi];
-          var opts=cands[si].concat([null]);
-          for(var oi=0; oi<opts.length; oi++){
-            var r=opts[oi]; if(r && st.set[r.id]) continue;
-            var ids=st.ids.concat([r?r.id:null]);
-            var key=ids.filter(Boolean).slice().sort().join(',')+'#'+si; if(seen[key]) continue; seen[key]=1;
-            var rs=ids.filter(Boolean).map(function(id){return job.byId[id]});
-            var sc=score(evaluate(rs,ctx));
-            var set=Object.assign({},st.set); if(r) set[r.id]=1;
-            next.push({ids:ids,set:set,s:sc.s});
+    rec(P.pinList.slice(), def);
+    return out;
+  }
+  function feasibleWith(job, musts, vessels, deep){
+    var P=prepPlan(job, musts);
+    for(var i=0;i<vessels.length;i++){ var s=solveVessel(P, vessels[i], deep, 1, 4000); if(s.length) return {vessel:vessels[i], rels:s[0]}; }
+    return null;
+  }
+  function validBases(r, ch, avoid){
+    var out=[]; r.fx.forEach(function(f){ var e=EF[f.id]; if(!e || f.d || e.c==='demerits') return; if(e.owner && ch && e.owner!==ch.n) return; if(avoid[e.base]) return; out.push(e); }); return out;
+  }
+  // Effects that can still be added on top of the current musts (swapping relics allowed).
+  function addable(job, progress){
+    var musts=job.musts||[], vessels=job.vessels, deep=job.deep, ch=CHAR[job.ctx.charId];
+    var avoid={}; (job.avoid||[]).forEach(function(b){avoid[b]=1});
+    var cur=feasibleWith(job, musts, vessels, deep);
+    if(!cur) return {ok:false};
+    var info={}, order=[], holders={};
+    job._allowed.forEach(function(r){ var seenB={}; validBases(r,ch,avoid).forEach(function(e){
+      var it=info[e.base]; if(!it){ it=info[e.base]={base:e.base,label:e.t.replace(/[＋+][0-9０-９]+$/,''),c:e.c,owned:0,maxTier:0}; order.push(it); holders[e.base]=[]; }
+      it.owned++; it.maxTier=Math.max(it.maxTier,e.tier||0); if(!seenB[e.base]){ seenB[e.base]=1; holders[e.base].push(r); } }); });
+    // A few solutions of the current musts (one or more per vessel): adding into their free slots is the fast path.
+    var P0=prepPlan(job, musts), sols=[];
+    vessels.forEach(function(v){ solveVessel(P0, v, deep, 3, 1500).forEach(function(rels){ sols.push({slots:slotsOf(v,deep), rels:rels}); }); });
+    function quickExtra(base, limit){
+      var best=0;
+      for(var si=0; si<sols.length && best<limit; si++){
+        var sol=sols[si], rels=sol.rels.slice(), used={}, added=0;
+        rels.forEach(function(r){ used[r.id]=1; });
+        var hs=holders[base];
+        for(var h=0; h<hs.length && added<limit; h++){
+          var r=hs[h]; if(used[r.id]) continue;
+          var nr=rels.concat([r]); if(!matchSlots(nr,sol.slots)) continue;
+          rels=nr; used[r.id]=1; added++;
+          if(noStack(base)) break;
+        }
+        best=Math.max(best,added);
+      }
+      return best;
+    }
+    var list=[];
+    for(var i=0;i<order.length;i++){
+      var it=order[i], idx=-1;
+      musts.forEach(function(m,j){ if(!m.bases && m.base===it.base && !(m.minTier>0)) idx=j; });
+      var have = idx>=0 ? (musts[idx].count||1) : 0;
+      if(have && noStack(it.base)) continue;
+      var limit=noStack(it.base)?1:Math.min(6,it.owned);
+      // "can it be added at all" is exact (full search when the fast path finds nothing); "how many more" is an estimate
+      var extra=quickExtra(it.base, limit), estimate=true;
+      if(!extra){
+        var trial=musts.map(function(m){ return Object.assign({},m); });
+        if(idx>=0) trial[idx].count=have+1; else trial.push({base:it.base,label:it.label,minTier:0,count:1});
+        if(feasibleWith(job, trial, vessels, deep)) extra=1;
+      }
+      if(extra>0) list.push({base:it.base,label:it.label,c:it.c,owned:it.owned,extra:extra,have:have,estimate:estimate});
+      if(progress && i%10===0) progress((i+1)/order.length);
+    }
+    return {ok:true, list:list};
+  }
+  // When the musts cannot be met: the smallest changes that make them possible.
+  function suggest(job, progress){
+    var musts=job.musts||[], pins=job.pins||[], out=[], deep=job.deep, vessels=job.vessels;
+    var shared={_quality:job._quality,_fxc:job._fxc};
+    function ok(st){ var j=Object.assign({},job,shared,{pins:st.p}); delete j._allowed;
+      var m=st.m.filter(function(x){ return !x._gone; }).map(function(x){ var y=Object.assign({},x); delete y._gone; return y; });
+      return !!feasibleWith(j, m, st.vs, st.d); }
+    function base(){ return {m:musts.map(function(x){return Object.assign({},x)}), p:pins.slice(), d:deep, vs:vessels}; }
+    // apply one change to a state; 'reduce' takes the count to try
+    function applyMod(st, md, c){
+      if(md.kind==='remove') st.m[md.i]._gone=true;
+      if(md.kind==='tier') st.m[md.i].minTier=0;
+      if(md.kind==='reduce') st.m[md.i].count=c;
+      if(md.kind==='unpin') st.p=st.p.filter(function(x){return x!==md.id});
+      if(md.kind==='deep') st.d=true;
+      if(md.kind==='allVessels') st.vs=job.allVessels;
+      return st;
+    }
+    var mods=[];
+    musts.forEach(function(m,i){
+      mods.push({kind:'remove',i:i});
+      if((m.count||1)>1) mods.push({kind:'reduce',i:i});
+      if(m.minTier>0) mods.push({kind:'tier',i:i});
+    });
+    pins.forEach(function(id){ mods.push({kind:'unpin',id:id}); });
+    if(!deep) mods.push({kind:'deep'});
+    if(job.allVessels && job.allVessels.length>vessels.length) mods.push({kind:'allVessels'});
+    // try a change (with an optional first change already applied); for 'reduce', find the largest count that works
+    function tryMod(md, pre){
+      if(md.kind==='reduce'){
+        for(var c=(musts[md.i].count||1)-1;c>=1;c--){ var st=applyMod(pre?applyMod(base(),pre.md,pre.to):base(), md, c); if(ok(st)) return {md:md,to:c}; }
+        return null;
+      }
+      return ok(applyMod(pre?applyMod(base(),pre.md,pre.to):base(), md)) ? {md:md} : null;
+    }
+    mods.forEach(function(md,k){
+      var r=tryMod(md,null); if(r){ var o=Object.assign({},md); if(r.to) o.to=r.to; out.push(o); }
+      if(progress) progress((k+1)/(mods.length*2));
+    });
+    if(!out.length){ // no single change works: try two changes together
+      for(var a=0;a<mods.length && out.length<6;a++){
+        var firstOpts = mods[a].kind==='reduce' ? [] : [{md:mods[a]}];
+        if(mods[a].kind==='reduce') for(var c=(musts[mods[a].i].count||1)-1;c>=1;c--) firstOpts.push({md:mods[a],to:c});
+        for(var b=a+1;b<mods.length && out.length<6;b++){
+          if(mods[a].i!=null && mods[a].i===mods[b].i) continue; // two changes to the same condition
+          for(var f=0; f<firstOpts.length; f++){
+            var r2=tryMod(mods[b], firstOpts[f]);
+            if(r2){ var p1=Object.assign({},firstOpts[f].md); if(firstOpts[f].to) p1.to=firstOpts[f].to; var p2=Object.assign({},mods[b]); if(r2.to) p2.to=r2.to;
+              out.push({kind:'pair',parts:[p1,p2]}); break; }
           }
         }
-        next.sort(function(a,b){return b.s-a.s}); beam=next.slice(0,BEAM);
-        if(progress) progress((vi + (si+1)/slots.length)/vessels.length);
+        if(progress) progress(0.5+0.5*(a+1)/mods.length);
       }
-      beam.slice(0,job.top||10).forEach(function(b){ all.push({vessel:v.id, ids:b.ids, s:b.s}); });
     }
-    all.sort(function(a,b){return b.s-a.s});
-    var uniq=[], seenSet={};
-    for(var i=0;i<all.length && uniq.length<(job.top||10);i++){ var k=all[i].vessel+'|'+all[i].ids.filter(Boolean).slice().sort().join(','); if(seenSet[k]) continue; seenSet[k]=1; uniq.push(all[i]); }
-    return {results:uniq, relevantCount:rel.length};
+    return {list:out};
   }
-  return {init:init, eff:eff, evaluate:evaluate, coverage:coverage, search:search, allBases:allBases, weaponAR:weaponAR, norm:norm, isCatalyst:isCatalyst,
+  // Combinations that meet the musts, ranked by how many more effects their free slots could take.
+  function combos(job, progress){
+    var musts=job.musts||[], deep=job.deep, ch=CHAR[job.ctx.charId];
+    var avoid={}; (job.avoid||[]).forEach(function(b){avoid[b]=1});
+    var P=prepPlan(job, musts), found=[];
+    job.vessels.forEach(function(v,vi){
+      solveVessel(P, v, deep, 60, 20000).forEach(function(rels){ found.push({v:v, rels:rels}); });
+      if(progress) progress((vi+1)/job.vessels.length*0.6);
+    });
+    var res=found.map(function(f,i){
+      var slots=slotsOf(f.v,deep), match=matchSlots(f.rels,slots), used={}, freeSlots=[];
+      f.rels.forEach(function(r){ used[r.id]=1; });
+      var ids=slots.map(function(sl,s){ if(match[s]>=0) return f.rels[match[s]].id; freeSlots.push(sl); return null; });
+      var bases={};
+      P.allowed.forEach(function(r){ if(used[r.id] || !freeSlots.some(function(sl){ return fitsSlot(r,sl); })) return; validBases(r,ch,avoid).forEach(function(e){ bases[e.base]=e.t.replace(/[＋+][0-9０-９]+$/,''); }); });
+      musts.forEach(function(m){ if(!m.bases && noStack(m.base)) delete bases[m.base]; });
+      var ev=evaluate(f.rels, job.ctx);
+      if(progress && i%20===0) progress(0.6+0.4*i/Math.max(1,found.length));
+      return {vessel:f.v.id, ids:ids, addCount:Object.keys(bases).length, addLabels:Object.keys(bases).map(function(b){return bases[b]}), main:ev.main};
+    });
+    res.sort(function(a,b){ return (b.addCount-a.addCount) || (b.main-a.main); });
+    var uniq=[], seen={};
+    res.forEach(function(r){ var k=r.vessel+'|'+r.ids.filter(Boolean).slice().sort().join(','); if(seen[k] || uniq.length>=10) return; seen[k]=1; uniq.push(r); });
+    return {results:uniq, total:found.length};
+  }
+  return {init:init, eff:eff, evaluate:evaluate, coverage:coverage, addable:addable, suggest:suggest, combos:combos, allBases:allBases, weaponAR:weaponAR, norm:norm, isCatalyst:isCatalyst,
           get B(){return B}, CHAR:function(id){return CHAR[id]}, WP:function(id){return WP[id]}, RAR:RAR};
 })();
 if(typeof window==='undefined' || typeof document==='undefined'){
   self.onmessage=function(ev){
     var d=ev.data;
     if(d.type==='init'){ ENG.init(d.bundle); return; }
-    if(d.type==='search'){
+    if(d.type==='task'){
       try{
         var byId={}; d.job.relics.forEach(function(r){byId[r.id]=r}); d.job.byId=byId;
-        var last=0; var out=ENG.search(d.job,function(p){ var t=Date.now(); if(t-last>150){ last=t; self.postMessage({type:'progress',id:d.id,p:p}); } });
+        var last=0, prog=function(p){ var t=Date.now(); if(t-last>150){ last=t; self.postMessage({type:'progress',id:d.id,p:p}); } };
+        var out = ENG[d.fn](d.job,prog);
         self.postMessage({type:'done',id:d.id,out:out});
       }catch(e){ self.postMessage({type:'error',id:d.id,msg:String(e&&e.message||e)}); }
     }
@@ -707,12 +886,23 @@ if(prefs.musts||prefs.wants){ // migrate the single, pre-per-character condition
   delete prefs.musts; delete prefs.wants; savePrefs();
 }
 function charSet(id){ return prefs.charSet[id]||(prefs.charSet[id]={}); }
-var musts=[], wants=[];
-function loadCharConds(id){ var cs=charSet(id); musts=cs.musts||(cs.musts=[]); wants=cs.wants||(cs.wants=[]); }
-function baseItems(onlyDem){
+var musts=[], wants=[], pins=[], avoid=[];
+function loadCharConds(id){ var cs=charSet(id); musts=cs.musts||(cs.musts=[]); wants=cs.wants||(cs.wants=[]); pins=cs.pins||(cs.pins=[]); avoid=cs.avoid||(cs.avoid=[]); }
+// Effect choices for the conditions: other characters' exclusive effects are left out.
+function baseItems(onlyDem, charId){
   var owned={}; relics.forEach(function(r){ r.fx.forEach(function(f){ var e=ENG.eff(f.id); if(e) owned[e.base]=(owned[e.base]||0)+1; }); });
-  return ENG.allBases().filter(function(b){ return onlyDem?b.dem:!b.dem; }).map(function(b){ return {label:b.label, search:b.label+' '+(b.g||''), base:b.base, tiers:b.tiers, owned:owned[b.base]||0}; })
+  var ch=charId?ENG.CHAR(charId):null;
+  return ENG.allBases().filter(function(b){ return (onlyDem?b.dem:!b.dem) && !(ch && b.owner && b.owner!==ch.n); })
+    .map(function(b){ return {label:b.label, search:b.label+' '+(b.g||''), base:b.base, tiers:b.tiers, owned:owned[b.base]||0}; })
     .sort(function(a,b){ return a.label.localeCompare(b.label,'ja'); });
+}
+function relicShort(r){ return r.fx.filter(function(f){return !f.d}).map(function(f){ var e=ENG.eff(f.id); return e?e.t:'?'; }).join('・'); }
+function relicOptRender(b,it){
+  b.appendChild(dot(it.r.color));
+  var fx=el('div',{class:'fx',style:'flex:1;display:flex;flex-direction:column'});
+  it.r.fx.forEach(function(f){ var e=ENG.eff(f.id); fx.appendChild(el('span',{class:f.d?'dem':'',text:(f.d?'▼ ':'')+(e?e.t:'?')})); });
+  b.appendChild(fx);
+  b.appendChild(el('span',{class:it.r.depth==='deep'?'badge deep':'badge',text:it.r.depth==='deep'?'深層':'通常'}));
 }
 function renderBaseOpt(btn,it){ btn.appendChild(el('span',{style:'flex:1',text:it.label})); btn.appendChild(el('span',{class:'small muted',text:it.owned?('所持 '+it.owned):'未所持'})); }
 function tierLabel(t){ return t>0?('＋'+t+'以上'):'段階問わず'; }
@@ -729,17 +919,37 @@ function renderConds(){
     ml.appendChild(el('span',{class:'chip'},kids));
   });
   if(!musts.length) ml.appendChild(el('span',{class:'small muted',text:'なし'}));
-  var wl=$('wantList'); wl.innerHTML='';
-  wants.forEach(function(m,i){
-    var sel=el('select',{'aria-label':'重要度'}); [[1,'重要度 低'],[2,'重要度 中'],[3,'重要度 高']].forEach(function(a){ var o=el('option',{value:String(a[0]),text:a[1]}); if((m.w||1)===a[0]) o.selected=true; sel.appendChild(o); });
-    sel.onchange=function(){ m.w=+sel.value; saveConds(); };
-    wl.appendChild(el('span',{class:'chip'},[el('span',{text:m.label}),sel,el('button',{class:'x',text:'×','aria-label':m.label+'を外す',onclick:function(){ wants.splice(i,1); saveConds(); renderConds(); }})]));
+  var pl=$('pinList'); pl.innerHTML='';
+  pins.forEach(function(id,i){
+    var r=relicById(id);
+    var label=r?relicShort(r):'(今の遺物データに無い遺物)';
+    pl.appendChild(el('span',{class:'chip',style:'max-width:100%'},[r?dot(r.color):null, r&&r.depth==='deep'?el('span',{class:'badge deep',text:'深層'}):null,
+      el('span',{style:'min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap',text:label}),
+      el('button',{class:'x',text:'×','aria-label':'この遺物を必須から外す',onclick:function(){ pins.splice(i,1); saveConds(); renderConds(); }})]));
   });
-  if(!wants.length) wl.appendChild(el('span',{class:'small muted',text:'なし'}));
+  if(!pins.length) pl.appendChild(el('span',{class:'small muted',text:'なし'}));
+  var al=$('avoidList'); al.innerHTML='';
+  avoid.forEach(function(m,i){
+    al.appendChild(el('span',{class:'chip'},[el('span',{text:m.label}),el('button',{class:'x',text:'×','aria-label':m.label+'を外す',onclick:function(){ avoid.splice(i,1); saveConds(); renderConds(); }})]));
+  });
+  if(!avoid.length) al.appendChild(el('span',{class:'small muted',text:'なし'}));
 }
-function saveConds(){ var cs=charSet($('sChar').value); cs.musts=musts; cs.wants=wants; prefs.excl=excl; savePrefs(); }
-$('mustAdd').onclick=function(){ openSheet('必須の効果を選ぶ', baseItems(false), function(it){ if(!musts.some(function(m){return m.base===it.base})) musts.push({base:it.base,label:it.label,minTier:0}); saveConds(); renderConds(); }, {render:renderBaseOpt}); };
-$('wantAdd').onclick=function(){ openSheet('希望の効果を選ぶ', baseItems(false), function(it){ if(!wants.some(function(m){return m.base===it.base})) wants.push({base:it.base,label:it.label,w:2}); saveConds(); renderConds(); }, {render:renderBaseOpt}); };
+function saveConds(){ var cs=charSet($('sChar').value); cs.musts=musts; cs.pins=pins; cs.avoid=avoid; prefs.excl=excl; savePrefs(); markStale(); }
+// Results on screen no longer match the conditions: say so (they are recomputed on the next button press).
+function markStale(){ if($('planOut').childNodes.length || $('results').childNodes.length) $('staleNote').hidden=false; }
+$('mustAdd').onclick=function(){ openSheet('必須の効果を選ぶ', baseItems(false,$('sChar').value), function(it){ if(!musts.some(function(m){return m.base===it.base})) musts.push({base:it.base,label:it.label,minTier:0}); avoid=avoid.filter(function(m){return m.base!==it.base}); saveConds(); renderConds(); }, {render:renderBaseOpt}); };
+$('avoidAdd').onclick=function(){ openSheet('避けたい効果を選ぶ', baseItems(false,$('sChar').value), function(it){
+  if(!avoid.some(function(m){return m.base===it.base})) avoid.push({base:it.base,label:it.label});
+  var before=musts.length;
+  musts=musts.filter(function(m){return m.base!==it.base});
+  if(musts.length<before) toast('必須から「'+it.label+'」を外しました');
+  saveConds(); renderConds(); }, {render:renderBaseOpt}); };
+$('pinAdd').onclick=function(){
+  if(!relics.length){ toast('先に「遺物」タブで遺物を読み込んでください'); return; }
+  if(pins.length>=6){ toast('必ず使う遺物は6個までです'); return; }
+  var items=relics.filter(function(r){ return pins.indexOf(r.id)<0; }).map(function(r){ return {label:relicText(r), search:relicText(r), r:r}; });
+  openSheet('必ず使う遺物を選ぶ', items, function(it){ pins.push(it.r.id); saveConds(); renderConds(); }, {render:relicOptRender});
+};
 function renderDem(){
   var box=$('demList'); box.innerHTML='';
   BUNDLE.effects.filter(function(e){return e.c==='demerits'}).forEach(function(e){
@@ -749,8 +959,8 @@ function renderDem(){
   });
 }
 $('condReset').onclick=function(){
-  if(!musts.length && !wants.length){ toast('リセットする効果はありません'); return; }
-  musts=[]; wants=[]; saveConds(); renderConds(); toast('必須・希望の効果をリセットしました');
+  if(!musts.length && !pins.length && !avoid.length){ toast('リセットする条件はありません'); return; }
+  musts=[]; wants=[]; pins=[]; avoid=[]; saveConds(); renderConds(); toast('このキャラの条件をリセットしました');
 };
 $('demReset').onclick=function(){ excl=[]; saveConds(); renderDem(); toast('デメリットの選択を外しました'); };
 function setIfOption(sel,val){ if(val==null) return; val=String(val); for(var i=0;i<sel.options.length;i++) if(sel.options[i].value===val){ sel.value=val; return; } }
@@ -775,8 +985,9 @@ function initSelectors(){
   $('mWeapon').onchange=function(){ syncElem($('mWeapon'),$('mElem'),$('mElemWrap')); renderManual(); };
   ['mVessel','mRarity','mElem'].forEach(function(id){ $(id).onchange=function(){ if(id==='mVessel') manual.slots=[null,null,null,null,null,null]; renderManual(); }; });
   onS(); onM();
-  if(prefs.sDeep!=null) $('sDeep').value=prefs.sDeep; $('sDeep').onchange=function(){ prefs.sDeep=$('sDeep').value; savePrefs(); };
-  if(prefs.sSort) $('sSort').value=prefs.sSort; $('sSort').onchange=function(){ prefs.sSort=$('sSort').value; savePrefs(); };
+  if(prefs.sDeep!=null) $('sDeep').value=prefs.sDeep; $('sDeep').onchange=function(){ prefs.sDeep=$('sDeep').value; savePrefs(); markStale(); };
+  ['sVessel','sWeapon','sRarity','sElem'].forEach(function(id){ $(id).addEventListener('change',markStale); });
+  $('sChar').addEventListener('change',function(){ $('planOut').innerHTML=''; $('results').innerHTML=''; $('staleNote').hidden=true; });
 }
 
 // ---------- worker ----------
@@ -792,35 +1003,145 @@ function getWorker(){
   }catch(e){ worker=null; }
   return worker;
 }
-function runSearch(job,onProgress){
+// Run an engine task (addable / suggest / combos) in the worker, or on the page when workers are unavailable.
+function runTask(fn,job,onProgress){
   var w=getWorker();
-  if(!w){ var byId={}; job.relics.forEach(function(r){byId[r.id]=r}); job.byId=byId; return Promise.resolve(ENG.search(job,onProgress)); }
-  return new Promise(function(resolve,reject){ var id=++jobSeq; pending[id]={resolve:resolve,reject:reject,onProgress:onProgress||function(){}}; w.postMessage({type:'search',id:id,job:job}); });
+  if(!w){ var byId={}; job.relics.forEach(function(r){byId[r.id]=r}); job.byId=byId; return Promise.resolve(ENG[fn](job,onProgress)); }
+  return new Promise(function(resolve,reject){ var id=++jobSeq; pending[id]={resolve:resolve,reject:reject,onProgress:onProgress||function(){}}; w.postMessage({type:'task',fn:fn,id:id,job:job}); });
 }
 function compactRelics(){ return relics.map(function(r){ return {id:r.id,color:r.color,depth:r.depth,fx:r.fx.map(function(f){return {id:f.id,d:f.d}})}; }); }
 
 function currentJob(overrides){
   var charId=$('sChar').value, vsel=$('sVessel').value;
   var vessels = vsel==='*' ? vesselsFor(charId) : vesselsFor(charId).filter(function(v){return v.id===vsel});
-  var job={ctx:{charId:charId,weaponId:+$('sWeapon').value,rarity:$('sRarity').value,spellElem:spellElemOf($('sWeapon'),$('sElem'))}, musts:JSON.parse(JSON.stringify(musts)), wants:wants.slice(), excl:excl.slice(),
-    deep:$('sDeep').value==='1', sort:$('sSort').value, vessels:vessels.map(function(v){return {id:v.id,s:v.s,d:v.d}}), relics:compactRelics(), top:10};
-  if(vessels.length>4){ job.beam=160; job.cap=35; }
+  var vmap=function(v){return {id:v.id,s:v.s,d:v.d}};
+  var job={ctx:{charId:charId,weaponId:+$('sWeapon').value,rarity:$('sRarity').value,spellElem:spellElemOf($('sWeapon'),$('sElem'))}, musts:JSON.parse(JSON.stringify(musts)), wants:[], excl:excl.slice(),
+    pins:pins.filter(function(id){ return !!relicById(id); }), avoid:avoid.map(function(m){ return m.base; }),
+    deep:$('sDeep').value==='1', vessels:vessels.map(vmap), allVessels:vesselsFor(charId).map(vmap), relics:compactRelics()};
   return Object.assign(job, overrides||{});
 }
 
-$('runBtn').onclick=async function(){
+// Run a task with the progress bar; buttons stay disabled while it runs.
+async function withProgress(label, fn){
+  var prog=$('runProg'), bar=prog.querySelector('i'), btns=[$('planBtn'),$('comboBtn')];
+  btns.forEach(function(b){ b.disabled=true; }); prog.hidden=false; bar.style.width='0%'; $('runInfo').textContent=label;
+  var t0=performance.now();
+  try{ return await fn(function(p){ bar.style.width=Math.round(p*100)+'%'; }); }
+  catch(e){ $('runInfo').textContent='エラー: '+e.message; throw e; }
+  finally{ btns.forEach(function(b){ b.disabled=false; }); prog.hidden=true; if(!/^エラー/.test($('runInfo').textContent)) $('runInfo').textContent='調べ終わりました('+((performance.now()-t0)/1000).toFixed(1)+'秒)'; }
+}
+$('planBtn').onclick=function(){ runPlan(); };
+$('comboBtn').onclick=function(){ runCombos(); };
+
+var CAT_JA={attackPower:'攻撃力',attributes:'能力値',characterSkills:'スキル・アーツ',spells:'魔術・祈祷',damageNegation:'カット率',ailmentResistance:'状態異常耐性',
+  restoration:'回復',actions:'アクション',environment:'探索・環境',startingArmamentSkill:'出撃時の武器(戦技)',startingArmamentImbue:'出撃時の武器(属性付与)',
+  startingArmamentAilment:'出撃時の武器(状態異常)',startingArmamentSpell:'出撃時の武器(魔術・祈祷)',startingItem:'出撃時のアイテム',startingItemTear:'出撃時のアイテム(結晶雫)',
+  teamMembers:'チーム',characterSpecific:'キャラ固有',armamentSpecific:'武器種別'};
+var CAT_ORDER=Object.keys(CAT_JA);
+
+async function runPlan(){
   if(!relics.length){ toast('先に「遺物」タブで遺物を読み込んでください'); return; }
-  var btn=$('runBtn'), prog=$('runProg'), bar=prog.querySelector('i'); btn.disabled=true; prog.hidden=false; bar.style.width='0%';
-  $('runInfo').textContent='探索中…'; var t0=performance.now();
-  var job=currentJob();
-  try{
-    var out=await runSearch(job,function(p){ bar.style.width=Math.round(p*100)+'%'; });
-    var secs=((performance.now()-t0)/1000).toFixed(1);
-    $('runInfo').textContent='候補 '+out.relevantCount+' 個の遺物から探索('+secs+'秒)';
-    await renderResults(job,out);
-  }catch(e){ $('runInfo').textContent='エラー: '+e.message; }
-  btn.disabled=false; prog.hidden=true;
-};
+  $('staleNote').hidden=true; $('results').innerHTML='';
+  var job=currentJob(), out;
+  try{ out=await withProgress('追加できる効果を調べています…', function(p){ return runTask('addable',job,p); }); }catch(e){ return; }
+  var box=$('planOut'); box.innerHTML='';
+  if(!out.ok){ return renderSuggestions(job); }
+  var nCond=job.musts.length+job.pins.length;
+  box.appendChild(el('div',{class:'card'},[
+    el('h2',{text:nCond?'今の条件で実現できます':'条件はまだありません'}),
+    el('p',{class:'small muted',text:(nCond?([job.musts.length?'必須の効果 '+job.musts.length+'件':'', job.pins.length?'必ず使う遺物 '+job.pins.length+'個':''].filter(Boolean).join('・')+'を満たせます。'):'')+'下の一覧から足したい効果を選ぶと、必須に追加して一覧を更新します。器とスロットへの入れ方は「組み合わせを見る」で確認できます。'})]));
+  if(!out.list.length){ box.appendChild(el('div',{class:'card'},[el('p',{text:'これ以上追加できる効果はありません。「組み合わせを見る」で入れ方を確認してください。'})])); return; }
+  var card=el('div',{class:'card'});
+  var q=el('input',{type:'search',id:'addQ',placeholder:'効果名で絞り込み','aria-label':'追加できる効果を絞り込み'});
+  card.appendChild(el('div',{class:'row',style:'justify-content:space-between'},[el('h2',{text:'追加できる効果('+out.list.length+'種)'}),el('span',{class:'small muted',text:'タップで必須に追加'})]));
+  card.appendChild(q);
+  var groupsBox=el('div',{});
+  card.appendChild(groupsBox);
+  function draw(){
+    groupsBox.innerHTML='';
+    var nq=ENG.norm(q.value), groups={};
+    out.list.forEach(function(it){ if(nq && ENG.norm(it.label).indexOf(nq)<0) return; (groups[it.c]=groups[it.c]||[]).push(it); });
+    var keys=Object.keys(groups).sort(function(a,b){ var ia=CAT_ORDER.indexOf(a), ib=CAT_ORDER.indexOf(b); return (ia<0?99:ia)-(ib<0?99:ib); });
+    if(!keys.length) groupsBox.appendChild(el('p',{class:'small muted',text:'該当する効果がありません'}));
+    keys.forEach(function(k){
+      var d=el('details',{class:'addgrp'}); if(k==='attackPower'||k==='characterSkills'||k==='characterSpecific'||nq) d.open=true;
+      d.appendChild(el('summary',{text:(CAT_JA[k]||'その他')+'('+groups[k].length+')'}));
+      groups[k].sort(function(a,b){ return a.label.localeCompare(b.label,'ja'); }).forEach(function(it){
+        var b=el('button',{class:'addrow'},[el('span',{class:'plus','aria-hidden':'true',text:'+'}),el('span',{class:'nm',text:it.label}),
+          el('span',{class:'small muted',text:(it.have?('必須'+it.have+'個 → さらに'):'')+(it.extra>1?(it.extra+'個まで入る見込み'):'1個入る')+' ・ 所持'+it.owned})]);
+        b.onclick=function(){ addMustFromList(it); };
+        d.appendChild(b);
+      });
+      groupsBox.appendChild(d);
+    });
+  }
+  q.oninput=draw; draw();
+  box.appendChild(card);
+}
+function addMustFromList(it){
+  var m=musts.find(function(x){ return !x.bases && x.base===it.base && !(x.minTier>0); });
+  if(m) m.count=(m.count||1)+1; else musts.push({base:it.base,label:it.label,minTier:0,count:1});
+  saveConds(); renderConds(); toast('「'+it.label+'」を必須に追加しました');
+  runPlan();
+}
+async function renderSuggestions(job){
+  var box=$('planOut'); box.innerHTML='';
+  var head=el('div',{class:'card'},[el('h2',{text:'今の条件はすべて同時には満たせません'}),el('p',{class:'small muted',text:'どの条件を変えれば実現できるかを調べています…'})]);
+  box.appendChild(head);
+  var out; try{ out=await withProgress('実現できる変更を調べています…', function(p){ return runTask('suggest',job,p); }); }catch(e){ return; }
+  head.lastChild.textContent = out.list.length ? '次のどれか1つを反映すると実現できます。' : '1つや2つの変更では実現できませんでした。条件を減らしてから、もう一度調べてください。';
+  var lst=el('div',{});
+  function mlabel(i){ var m=job.musts[i]; return '「'+m.label+(m.minTier?'(＋'+m.minTier+'以上)':'')+((m.count||1)>1?' '+m.count+'個':'')+'」'; }
+  function plabel(id){ var r=relicById(id); return '必ず使う遺物「'+(r?relicShort(r):'?')+'」'; }
+  function describe(md){
+    switch(md.kind){
+      case 'remove': return mlabel(md.i)+'を必須から外す';
+      case 'reduce': return mlabel(md.i)+'を'+md.to+'個に減らす';
+      case 'tier': return mlabel(md.i)+'の段階条件を外す';
+      case 'unpin': return plabel(md.id)+'を外す';
+      case 'deep': return '対象スロットを「通常3 + 深層3」にする';
+      case 'allVessels': return '器を「すべての器から探す」にする';
+      case 'pair': return md.parts.map(describe).join(' と ');
+    }
+  }
+  function apply(md){
+    var target=job.musts[md.i];
+    var find=function(t){ return musts.findIndex(function(x){ return x.base===t.base && (x.minTier||0)===(t.minTier||0); }); };
+    if(md.kind==='remove'){ var i=find(target); if(i>=0) musts.splice(i,1); }
+    if(md.kind==='reduce'){ var j=find(target); if(j>=0) musts[j].count=md.to; }
+    if(md.kind==='tier'){ var k=find(target); if(k>=0) musts[k].minTier=0; }
+    if(md.kind==='unpin'){ var pi=pins.indexOf(md.id); if(pi>=0) pins.splice(pi,1); }
+    if(md.kind==='deep'){ $('sDeep').value='1'; prefs.sDeep='1'; }
+    if(md.kind==='allVessels'){ $('sVessel').value='*'; charSet($('sChar').value).vessel='*'; }
+    if(md.kind==='pair') md.parts.forEach(apply);
+  }
+  out.list.forEach(function(md){
+    var b=el('button',{class:'s',text:'この変更を反映'});
+    b.onclick=function(){ apply(md); saveConds(); renderConds(); toast('条件を変更しました'); runPlan(); };
+    lst.appendChild(el('div',{class:'sug'},[el('span',{text:describe(md)}),b]));
+  });
+  head.appendChild(lst);
+}
+async function runCombos(){
+  if(!relics.length){ toast('先に「遺物」タブで遺物を読み込んでください'); return; }
+  $('staleNote').hidden=true;
+  var job=currentJob(), out;
+  try{ out=await withProgress('組み合わせを調べています…', function(p){ return runTask('combos',job,p); }); }catch(e){ return; }
+  var box=$('results'); box.innerHTML='';
+  if(!out.results.length){
+    box.appendChild(el('div',{class:'card'},[el('p',{text:'今の条件を満たす組み合わせはありません。「追加できる効果を調べる」を押すと、実現できる変更を提案します。'})]));
+    return;
+  }
+  box.appendChild(el('h2',{text:'必須条件を満たす組み合わせ'}));
+  box.appendChild(el('p',{class:'small muted',text:'空き枠に追加できる効果が多い順に並べています(同じなら'+(ENG.isCatalyst(ENG.WP(job.ctx.weaponId))?'術の威力':'攻撃力')+'が高い順)。空き枠は空けたままです。「手動で調整」で自由に埋められます。'}));
+  out.results.forEach(function(r,i){
+    var c=buildCard(job,r,(i+1)+'位',{toManual:true,saveable:true});
+    var det=el('details',{},[el('summary',{text:'空き枠に追加できる効果: '+r.addCount+'種'})]);
+    det.appendChild(el('p',{class:'small muted',text:r.addLabels.slice().sort(function(a,b){return a.localeCompare(b,'ja')}).join('、')||'なし'}));
+    c.card.insertBefore(det, c.card.children[2]);
+    box.appendChild(c.card);
+  });
+}
 
 function vesselById(id){ return BUNDLE.vessels.find(function(v){return v.id===id}); }
 function fmt(n){ return Math.floor(n).toLocaleString('ja-JP'); }
@@ -860,6 +1181,8 @@ function buildCard(job, r, rankLabel, opts){
   // tags
   var tags=el('div',{class:'tags'});
   function mlab(m){ return m.label+(m.minTier?'(＋'+m.minTier+'以上)':'')+(m.need>1?' '+Math.min(m.have,m.need)+'/'+m.need+'個':''); }
+  (job.pins||[]).forEach(function(id){ var pr=relicById(id); if(!pr) return; var inn=r.ids.indexOf(id)>=0;
+    tags.appendChild(el('span',{class:'tag '+(inn?'ok':'ng'),text:(inn?'✓ 必須遺物 ':'✗ 必須遺物 ')+relicShort(pr)})); });
   cv.mustHit.forEach(function(m){ tags.appendChild(el('span',{class:'tag ok',text:'✓ '+mlab(m)})); });
   cv.mustMiss.forEach(function(m){ tags.appendChild(el('span',{class:'tag ng',text:'✗ '+mlab(m)})); });
   cv.wantHit.forEach(function(m){ tags.appendChild(el('span',{class:'tag',text:'希望 '+m.label})); });
@@ -893,86 +1216,6 @@ function buildCard(job, r, rankLabel, opts){
   return {card:card,res:res,cv:cv,rs:rs,missing:missing};
 }
 
-async function renderResults(job,out){
-  var box=$('results'); box.innerHTML='';
-  if(!out.results.length){ box.appendChild(el('div',{class:'card'},[el('p',{text:'組み合わせが見つかりませんでした。条件や対象の器を見直してください。'})])); return; }
-  var first=ENG.coverage(ENG.evaluate(out.results[0].ids.filter(Boolean).map(relicById),job.ctx),job.musts,job.wants);
-  var unmet=first.mustMiss;
-  if(unmet.length){
-    box.appendChild(el('div',{class:'card'},[el('h2',{text:'すべての必須条件を満たす組み合わせはありません'}), el('p',{class:'small',text:'満たせなかった条件: '+unmet.map(function(m){return m.label+(m.minTier?'(＋'+m.minTier+'以上)':'')+(m.need>1?(' '+m.need+'個 → 最大'+m.have+'個'):'')}).join('、')}), diagnose(job,unmet)]));
-  }
-  box.appendChild(el('h2',{text:unmet.length?'条件を一部ゆるめた上位の組み合わせ':'上位の組み合わせ'}));
-  out.results.forEach(function(r,i){ box.appendChild(buildCard(job,r,(i+1)+'位',{toManual:true,saveable:true}).card); });
-  if(unmet.length) await renderAlternatives(job,unmet);
-}
-
-function diagnose(job,unmet){
-  var ul=el('ul',{class:'small',style:'margin:0;padding-left:1.2em'});
-  var ch=ENG.CHAR(job.ctx.charId);
-  unmet.forEach(function(m){
-    var owners=relics.filter(function(r){ return r.fx.some(function(f){ var e=ENG.eff(f.id); return e && e.base===m.base; }); });
-    var okTier=owners.filter(function(r){ return r.fx.some(function(f){ var e=ENG.eff(f.id); return e && e.base===m.base && (e.tier||0)>=(m.minTier||0); }); });
-    var msg;
-    var bm=ENG.allBases().find(function(b){return b.base===m.base});
-    var inst=0, stackNo=false; relics.forEach(function(r){ r.fx.forEach(function(f){ var e=ENG.eff(f.id); if(e && e.base===m.base && (e.tier||0)>=(m.minTier||0)){ inst++; if(e.st===false) stackNo=true; } }); });
-    if(bm && bm.owner && bm.owner!==ch.n) msg='「'+m.label+'」は'+bm.owner+'専用の効果です。';
-    else if((m.need||1)>1 && stackNo) msg='「'+m.label+'」は重ねて付けても効果が増えない(重複しない)効果のため、2個目以降は数えられません。';
-    else if((m.need||1)>1 && inst<m.need) msg='「'+m.label+'」'+(m.minTier?'(＋'+m.minTier+'以上)':'')+'は全部で'+inst+'個しか所持していません(必要: '+m.need+'個)。';
-    else if(!owners.length) msg='「'+m.label+'」を持つ遺物を所持していません。';
-    else if(!okTier.length) msg='「'+m.label+'」は所持していますが、＋'+m.minTier+'以上のものがありません(所持: '+owners.length+'個)。';
-    else {
-      var deepOnly=okTier.every(function(r){return r.depth==='deep'});
-      if(deepOnly && !job.deep) msg='「'+m.label+'」は深層の遺物にしかありません。対象スロットを「通常3 + 深層3」にすると使えます。';
-      else {
-        var colors={}; okTier.forEach(function(r){ colors[r.color]=1; });
-        msg='「'+m.label+'」を持つ遺物('+Object.keys(colors).map(function(c){return COLOR_JA[c]}).join('・')+')は'+okTier.length+'個ありますが、選んだ器のスロットの色や、他の必須条件と同時には収まりません。';
-      }
-    }
-    ul.appendChild(el('li',{text:msg}));
-  });
-  return ul;
-}
-
-async function renderAlternatives(job,unmet){
-  var box=$('results');
-  var sec=el('div',{class:'card'},[el('h2',{text:'代わりの案'}),el('p',{class:'small muted',text:'条件を少しずつ変えて探し直した結果です。'})]);
-  box.appendChild(sec);
-  var tries=[];
-  // 1) all vessels
-  if($('sVessel').value!=='*'){ tries.push({label:'すべての器から探した場合', job:currentJob({vessels:vesselsFor(job.ctx.charId).map(function(v){return {id:v.id,s:v.s,d:v.d}}),beam:160,cap:35})}); }
-  // 2) deep slots
-  if(!job.deep) tries.push({label:'深層スロットも使った場合', job:currentJob({deep:true})});
-  unmet.forEach(function(m){
-    // 2b) fewer copies
-    if((m.need||1)>1 && m.have>=1){ var jc=currentJob(); jc.musts=jc.musts.map(function(x){ return x.base===m.base?Object.assign({},x,{count:m.have}):x; }); tries.push({label:'「'+m.label+'」を'+m.have+'個に減らした場合', job:jc}); }
-    // 3) lower tier
-    if(m.minTier>0){ var j=currentJob(); j.musts=j.musts.map(function(x){ return x.base===m.base?Object.assign({},x,{minTier:0}):x; }); tries.push({label:'「'+m.label+'」の段階条件を外した場合', job:j}); }
-    // 4) similar effects from the same category
-    var bm=ENG.allBases().find(function(b){return b.base===m.base});
-    if(bm){
-      var owned={}; relics.forEach(function(r){ r.fx.forEach(function(f){ var e=ENG.eff(f.id); if(e && e.c===bm.c && e.base!==m.base && !(e.owner && e.owner!==ENG.CHAR(job.ctx.charId).n)) owned[e.base]=(owned[e.base]||0)+1; }); });
-      var sim=Object.keys(owned).sort(function(a,b){return owned[b]-owned[a]}).slice(0,4);
-      if(sim.length){ var j2=currentJob(); j2.musts=j2.musts.map(function(x){ return x.base===m.base?{base:m.base,bases:[m.base].concat(sim),label:m.label+' または類似効果',minTier:0}:x; });
-        var simLabels=sim.map(function(b){ var bb=ENG.allBases().find(function(z){return z.base===b}); return bb?bb.label:b; });
-        tries.push({label:'「'+m.label+'」を似た効果('+simLabels.join('、')+')で代用した場合', job:j2}); }
-    }
-    // 5) drop it
-    var j3=currentJob(); j3.musts=j3.musts.filter(function(x){return x.base!==m.base}); j3.wants=j3.wants.concat([{base:m.base,label:m.label,w:3}]);
-    tries.push({label:'「'+m.label+'」を必須から外し、希望(重要度 高)にした場合', job:j3});
-  });
-  for(var i=0;i<tries.length && i<6;i++){
-    var t=tries[i]; var s=el('div',{class:'altsec'},[el('h3',{text:t.label}),el('p',{class:'small muted',text:'探索中…'})]); sec.appendChild(s);
-    try{
-      t.job.top=3; var out=await runSearch(t.job);
-      s.removeChild(s.lastChild);
-      if(!out.results.length){ s.appendChild(el('p',{class:'small muted',text:'見つかりませんでした'})); continue; }
-      var cv=ENG.coverage(ENG.evaluate(out.results[0].ids.filter(Boolean).map(relicById),t.job.ctx),t.job.musts,t.job.wants);
-      s.appendChild(el('p',{class:'small '+(cv.mustMiss.length?'dem':''),text:cv.mustMiss.length?('この案でも満たせない条件: '+cv.mustMiss.map(function(m){return m.label}).join('、')):'この案なら必須条件をすべて満たせます。'}));
-      out.results.slice(0,2).forEach(function(r,k){ s.appendChild(buildCard(t.job,r,'案'+(i+1)+'-'+(k+1),{toManual:true,saveable:true}).card); });
-    }catch(e){ s.lastChild.textContent='エラー: '+e.message; }
-  }
-}
-
 // ---------- manual ----------
 var manual={slots:[null,null,null,null,null,null]};
 function loadIntoManual(job,r){
@@ -987,7 +1230,7 @@ function renderManual(){
   var out=$('manualOut'); out.innerHTML='';
   var v=vesselById($('mVessel').value); if(!v) return;
   var mc=$('mChar').value, cs=charSet(mc);
-  var job={ctx:{charId:mc,weaponId:+$('mWeapon').value,rarity:$('mRarity').value,spellElem:spellElemOf($('mWeapon'),$('mElem'))},musts:cs.musts||[],wants:cs.wants||[],deep:true};
+  var job={ctx:{charId:mc,weaponId:+$('mWeapon').value,rarity:$('mRarity').value,spellElem:spellElemOf($('mWeapon'),$('mElem'))},musts:cs.musts||[],wants:[],deep:true};
   var r={vessel:v.id,ids:manual.slots.slice(),snap:manual.snap};
   var c=buildCard(job,r,'手動',{saveable:true,onSlot:function(i,sl){
     var used={}; manual.slots.forEach(function(id,j){ if(id && j!==i) used[id]=1; });
